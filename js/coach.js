@@ -26,7 +26,7 @@ const VALEURS = { motif: ['choix', 'empeche'], jour: ['aujourdhui', 'hier'], cha
 // pour l'API. L'application traduit ensuite chaque action vers ses champs propres (versAction).
 const TYPES_ACTION = ['ajouter_tache', 'ajouter_au_programme', 'reporter', 'retirer_du_jour', 'valider_hier', 'annuler_validation',
   'ajouter_note', 'retirer_note', 'note_rappelee', 'arreter_rappel', 'modifier_praxis', 'mode_minimum', 'pause', 'statut',
-  'minuteur', 'commencer', 'deplacer', 'projets_semaine', 'barre_famille', 'creer_fiche'];
+  'minuteur', 'commencer', 'deplacer', 'projets_semaine', 'barre_famille', 'creer_fiche', 'rater'];
 const ACTION = {
   type: 'object', additionalProperties: false,
   required: ['type', 'id', 'texte', 'champ', 'heure', 'date', 'nombre', 'oui', 'liste'],
@@ -71,6 +71,7 @@ export function versAction(x = {}) {
     case 'deplacer': return { type: t, id: x.id, heure: x.heure };
     case 'projets_semaine': return { type: t, praxisIds: x.liste || [] };
     case 'barre_famille': return { type: t, niveau: x.texte };
+    case 'rater': return { type: t, id: x.id };
     case 'creer_fiche': return { type: t, libelle: x.texte, duree: x.nombre, oui: !!x.oui };
     default: return { type: t, id: x.id };
   }
@@ -134,7 +135,7 @@ Chaque message que je t'envoie commence par un bloc <contexte> écrit par l'appl
 # Ta réponse (JSON)
 Chaque action a toujours les mêmes champs : type, id, texte, champ, heure, date, nombre, oui, liste. Remplis ceux qui servent à son type (ci-dessous) ; les autres restent vides ("", 0, false, []).
 - ajouter_tache : texte = libellé, nombre = durée en minutes, heure, date, id = praxisId (ou "")
-- ajouter_au_programme, retirer_du_jour, valider_hier : id
+- ajouter_au_programme, retirer_du_jour, valider_hier, rater : id
 - reporter : id, texte = motif (choix ou empeche) ; annuler_validation : id, texte = jour (aujourdhui ou hier)
 - ajouter_note : texte, id = praxisId (ou ""), oui = rappel ; retirer_note, note_rappelee, arreter_rappel : id = noteId
 - modifier_praxis : id = praxisId, champ (duree, heure, frequence, importance, moment, lieu, minimum ou description), texte = valeur
@@ -151,6 +152,7 @@ Ci-dessous, les actions sont décrites avec leurs noms de sens (libellé, durée
   - valider_hier (seulement si je te dis qu'une tâche d'hier a bien été faite).
   - annuler_validation : quand je dis qu'une tâche validée ne l'a pas été en vrai (« je n'ai pas fait la lecture hier », « j'ai touché le sol par erreur »), son id et le jour (aujourdhui ou hier) : la validation est retirée du journal, sans reproche.
   - Ne pas faire une tâche maintenant : reporter avec motif choix = plus tard aujourd'hui (elle reste au programme, en fin de journée) ; retirer_du_jour = pas aujourd'hui, par choix (elle reste due et revient un autre jour) ; reporter avec motif empeche = empêché aujourd'hui (imprévu, malade, panne : neutre, elle sort du programme).
+  - rater : un pilier ou une routine que j'ai manqué et qui ne peut plus se faire (« j'ai raté pieds au sol ce matin », « je me suis levé à 6h30 ») : il sort du programme mais compte comme manqué (le joker de pilier joue, si c'est possible). Ne me propose jamais de le faire maintenant, et ne le présente pas comme une chose à faire ; dis seulement s'il est couvert par le joker de pilier (le contexte le précise après l'action ; si tu ne le sais pas encore, il l'est quand aucun autre pilier n'est raté et qu'il n'a pas manqué hier), sans reproche. Le joker de la semaine ne concerne que la série : n'en parle pas ici.
   - ajouter_note : une idée ou une chose à faire un autre jour. Une idée pour une praxis (« idée pour l'appli », « pour Magie ») : praxisId de cette praxis et rappel vrai, elle me sera rappelée au début de la prochaine séance. Une chose pour un autre jour : praxisId "", rappel vrai. Les idées vont dans le bloc-notes, jamais dans la mémoire.
   - retirer_note, note_rappelee, arreter_rappel.
   - modifier_praxis : seulement après mon accord explicite. duree et frequence en nombre de jours ou minutes (« 25 »), heure au format « 18h30 », importance : essentielle, utile ou bonus.
@@ -227,6 +229,14 @@ export function contexte(consigneLocale, maintenant = new Date(), { ouverture = 
     if (niveau === 2 && reste.length) l.push(`L'essentiel est validé grâce au joker de pilier, mais ${reste.map((t) => t.libelle).join(', ')} n'est pas coché : si je demande ce qu'il me reste, nomme-le et demande-moi si je l'ai fait (bulles Oui, Non) ; à mon Oui, rien à faire de ton côté, je le coche dans la liste. Le joker n'est utilisé que s'il reste manqué.`);
     else if (niveau !== 2) l.push(`Reste pour valider la journée : ${reste.length ? reste.map((t) => `${t.libelle}${t.pilier ? ' (pilier)' : ''}`).join(', ') : 'rien'}${reste.filter((t) => t.pilier).length ? ' ; un seul pilier peut manquer (joker), pas le même deux jours de suite' : ''}.`);
   }
+  // Le joker de pilier du jour, en clair (1/12/2026 : Kairos disait « le joker de la semaine le couvre » pour un pilier raté)
+  if (niveau !== 'pause') {
+    const rates = moteur.essentielDuJour(maintenant).filter((t) => t.pilier && !t.faite && d.cache.events.some((e) => e.date === date && e.praxisId === t.id && e.type === 'manque'));
+    for (const t of rates) {
+      const veille = moteur.pilierManqueLaVeille(t.id, maintenant);
+      l.push(`${t.libelle} : raté aujourd'hui. ${veille ? 'Il avait déjà manqué hier : le joker de pilier ne le couvre pas, la journée ne sera pas validée.' : rates.length > 1 ? "Plusieurs piliers ratés : le joker de pilier n'en couvre qu'un, la journée ne sera pas validée." : "Le joker de pilier le couvre (un seul pilier manqué), à condition que tous les autres soient faits. Ce n'est pas le joker de la semaine, qui ne concerne que la série."}`);
+    }
+  }
   if (consigneLocale) l.push(`Consigne locale : « ${consigneLocale} »`);
   l.push(`Maximes : ${d.reglage('maximes') ? 'activées' : 'désactivées'}.`);
 
@@ -261,6 +271,8 @@ export function contexte(consigneLocale, maintenant = new Date(), { ouverture = 
     if (t.derniere !== undefined && t.derniere > 0) bits.push(`dernière fois il y a ${t.derniere} j`);
     if (t.butoir) bits.push(`avant ${t.butoir.libelle || 'une heure butoir'} à ${t.butoir.heure}`);
     if (t.enCours && !t.faite) bits.push(`commencé à ${t.heure}, en cours`);
+    // heure passée (1/12/2026) : il reste à cocher s'il a été fait, mais ne se propose plus comme à faire
+    if (t.heurePassee && !t.faite) bits.push("heure passée : à cocher seulement si je l'ai fait, ne le propose pas comme à faire maintenant ; si je dis l'avoir raté, action rater");
     l.push(`- ${bits.join(' · ')} : ${etatItem(t)}`);
   }
 
@@ -537,6 +549,7 @@ export async function appliquer(json, dit = '') {
         }
         case 'ajouter_au_programme': if (existe(a.praxisId)) { const ev = await d.noter('ajoute', a.praxisId); defaire.push(() => d.supprimerEvenement(ev.id)); } break;
         case 'reporter': { const ev = await d.noter(a.motif === 'empeche' ? 'empeche' : 'reporte', a.id); defaire.push(() => d.supprimerEvenement(ev.id)); break; }
+        case 'rater': { if (!existe(a.id)) break; const ev = await d.noter('manque', a.id); await moteur.majNiveauDuJour(); defaire.push(async () => { await d.supprimerEvenement(ev.id); await moteur.majNiveauDuJour(); }); resume.push(`${d.praxisParId(a.id).libelle} : raté`); break; }
         case 'retirer_du_jour': { const ev = await d.noter('retire', a.id); defaire.push(() => d.supprimerEvenement(ev.id)); break; }
         case 'annuler_validation': {
           const jour = new Date(); if (a.jour === 'hier') jour.setDate(jour.getDate() - 1);

@@ -157,6 +157,8 @@ const etat = {
 // Le programme affiché : ce qui reste à faire, dans l'ordre, 8 au plus.
 // Quand une chose est faite, la suivante remonte dans la liste.
 const programmeVisible = () => etat.journee.filter((t) => !t.faite).slice(0, MAX_PROGRAMME);
+// la prochaine chose à faire : pas un pilier dont l'heure est passée (il reste affiché, à cocher s'il a été fait, 1/12/2026)
+const prochaineTache = () => programmeVisible().find((t) => !t.heurePassee);
 
 // Bulles de réponse rapide (§5.5) : seulement si le message pose une question, trois au plus,
 // et jamais « Fait » : la validation reste un geste de l'utilisateur sur le programme.
@@ -298,14 +300,14 @@ function consigne() {
     if (msg.cle === 'annonceMinimum') donnees.ecrireMeta('annonceMinimum', msg.valeur);
     return msg.texte;
   }
-  return consignes.consigne(programmeVisible()[0]);
+  return consignes.consigne(prochaineTache());
 }
 
 // Minuteur proposé (§5.5) : une heure butoir suit la séance, ou une longue séance (≥ 45 min).
 // Jamais pour une pause ni un repas. Si la séance est déjà commencée, il court jusqu'à sa fin.
 const enMinutes = donnees.enMinutes;
 function minuteurPropose() {
-  const t = programmeVisible()[0];
+  const t = prochaineTache();
   if (!t || estPause(t) || t.type === 'repas' || !t.heure.includes('h')) return null;
   if (t.enCours) return null;   // déjà commencée (minuteur lancé) : on ne le repropose pas
   if (!t.butoir && t.duree < 45) return null;
@@ -383,7 +385,7 @@ const coach = {
       e.stopPropagation();
       if (!this.minutesMinuteur) return;
       lancerMinuteur(this.minutesMinuteur);              // dans le geste : exigé par iOS
-      noterDebut(programmeVisible()[0]);
+      noterDebut(prochaineTache());
       this.btnMinuteur.classList.add('lance');
       this.btnMinuteur.innerHTML = `${SVG_SABLIER}lancé`;
       setTimeout(() => this.montrerMinuteur(null), 1500);   // une fois lancé, il disparaît : le texte reprend sa place

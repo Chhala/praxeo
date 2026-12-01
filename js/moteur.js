@@ -135,7 +135,8 @@ export function composer(maintenant = new Date()) {
 
   const evs = d.cache.events.filter((e) => e.date === date);
   const ens = (...types) => new Set(evs.filter((e) => types.includes(e.type)).map((e) => e.praxisId));
-  const faits = ens('fait'), minis = ens('minimum'), retires = ens('retire', 'empeche'), reportes = ens('reporte');
+  // « raté » (1/12/2026) : sort du programme comme un retrait, mais reste manqué dans l'essentiel (le joker joue)
+  const faits = ens('fait'), minis = ens('minimum'), retires = ens('retire', 'empeche', 'manque'), reportes = ens('reporte');
   const ajoutees = evs.filter((e) => e.type === 'ajoute').map((e) => e.praxisId);
   const etat = (id) => ({ faite: faits.has(id) || minis.has(id), enMinimum: minis.has(id) });
 
@@ -178,11 +179,12 @@ export function composer(maintenant = new Date()) {
     // « Pieds au sol » avait disparu à 7h00 ; le soir tout paraissait barré, et le lendemain Kairos parlait de joker)
     // (le lit et ce qui se fait partout, Lexis, gardent leur chemin : ils reviennent l'après-midi)
     const pilierACocher = p.section === 'piliers' && !estLit(p) && (p.lieu || '').toLowerCase() !== 'partout';
-    if (!st.faite && !pilierACocher && now > (litAvantDepart ? m(depart) : litAere ? m('12h00') : finMatin)) {
+    const tard = !st.faite && now > (litAvantDepart ? m(depart) : litAere ? m('12h00') : finMatin);
+    if (tard && !pilierACocher) {
       if (estLit(p) || (p.lieu || '').toLowerCase() === 'partout') versSoir.push(p);
       continue;
     }
-    items.push({ id: p.id, heure: versHeure(heureNormale), libelle: p.libelle, couleur: p.couleur, duree: min,
+    items.push({ id: p.id, heure: versHeure(heureNormale), libelle: p.libelle, couleur: p.couleur, duree: min, ...(tard ? { heurePassee: true } : {}),
       type: 'routine', pilier: p.section === 'piliers', minimum: matinCourt && !!p.minimum && p.section !== 'piliers', derniere: d.derniereFois(p.id), ...st });
     if (!litAvantDepart && !litAere) t = heureNormale + min;
     // la douche suit le lever (après la première routine, « pieds au sol ») ; les jours de repos, après le lit comme avant
@@ -447,7 +449,7 @@ export function essentielDuJour(maintenant = new Date()) {
 }
 
 // Un pilier manqué la veille (prévu, ni fait ni empêché) : il ne peut pas être laissé deux jours de suite
-function pilierManqueLaVeille(id, maintenant) {
+export function pilierManqueLaVeille(id, maintenant) {
   const v = new Date(maintenant); v.setDate(v.getDate() - 1);
   const cle = d.cleDate(v);
   const jv = d.cache.jours.get(cle);
