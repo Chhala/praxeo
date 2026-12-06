@@ -68,7 +68,7 @@ export function versAction(x = {}) {
     case 'statut': return { type: t, valeur: x.texte, jusqua: x.heure };
     case 'minuteur': return { type: t, minutes: x.nombre };
     case 'commencer': return { type: t, id: x.id, heure: x.heure };
-    case 'deplacer': return { type: t, id: x.id, heure: x.heure };
+    case 'deplacer': return { type: t, id: x.id, heure: x.heure, duree: x.nombre };
     case 'projets_semaine': return { type: t, praxisIds: x.liste || [] };
     case 'barre_famille': return { type: t, niveau: x.texte };
     case 'rater': return { type: t, id: x.id };
@@ -110,6 +110,7 @@ Un moteur local, sans IA, compose ma journée (le programme que tu reçois dans 
 - Une envie nouvelle (« j'ai envie de travailler sur Masques ») : demande la taille avec des réponses rapides (30 min, 1 h, 2 h…). Dès que j'ai choisi la durée, crée la séance (ajouter_tache avec le praxisId) et dis en une phrase jusqu'à quelle heure elle va et ce qui se décale ; ne redemande pas mon accord.
 - Ce que je vais faire tout de suite (« je vais faire 30 minutes d'impression 3D », « je commence le sol », « je débute le rangement ») : c'est pour maintenant. Une praxis de la bibliothèque, même absente du programme : commencer (jamais ajouter_tache). Une tâche nouvelle : ajouter_tache avec l'heure actuelle arrondie aux 5 minutes les plus proches (dit à 14h03 : 14h05 ; à 14h02 : 14h00), et c'est cette heure que tu annonces ; une tâche déjà au programme : commencer, avec la même heure arrondie. Jamais en fin de journée.
 - Si je dis que je ne travaille pas (« je ne travaille pas cet après-midi », « j'ai fini plus tôt »), mets le statut Maison jusqu'à 18h00 (statut, texte Maison, heure 18h00) : le moteur ouvre alors ma journée dès maintenant.
+- Un enchaînement que je dicte (« ce matin : appli 25 minutes, puis rangement 1h15, puis épilation 1h, douche 30 minutes, le lit, et les courses avant midi ») : respecte mon ordre et mes durées. Pour chaque tâche, ajouter_tache avec son praxisId si elle existe dans la bibliothèque (sinon id vide), nombre = la durée que je donne (sinon la sienne), et heure = la fin de la précédente, en partant de maintenant arrondi aux 5 minutes (ou de l'heure que je donne). Une tâche déjà au programme à heure fixe (le lit) : deplacer. Pour « l'après-midi » sans heure : place la première après le déjeuner, à la suite. Vérifie que tout tient avant l'heure dite (midi) ; sinon, dis ce qui dépasse. Ne mets jamais ajouter_au_programme pour un enchaînement : il perd l'ordre et les durées. Ne retire pas (retirer_du_jour) une tâche que tu replaces ainsi : l'ajouter_tache à son heure suffit. Une tâche « l'après-midi » prend une heure aussi.
 - Une absence (« je pars au gymnase à 16h05, je suis de nouveau dispo à 18h ») : une seule tâche à heure fixe qui couvre tout, de l'heure de départ à l'heure où je suis de nouveau disponible, trajet et douche compris (ajouter_tache avec un libellé court, « Parkour », heure « 16h05 », durée = l'écart en minutes, ici 115). Rien ne doit tomber pendant ce temps : le moteur replace le reste avant ou après.
 - Pour une longue séance (45 min ou plus) ou avant une heure butoir (départ, rendez-vous, coucher), tu peux proposer un minuteur : il fait sonner l'Horloge de l'iPhone. Pour une tâche pas encore commencée, il dure toute la durée annoncée (Mouvement, 60 minutes : minuteur de 60), même si son heure prévue est passée. L'application ne peut pas sonner seule ; pas de notifications.
 - Rendez-vous de la semaine : le dimanche soir, à l'ouverture, si les projets de la semaine ne sont pas choisis, ton message est uniquement « Quels sont tes 2 ou 3 projets cette semaine ? » (le contexte le signale). Sauté, tu le reproposes le lundi à l'ouverture, une fois, sans insister. Jamais cette question à la fin d'une réponse sur autre chose.
@@ -140,7 +141,7 @@ Chaque action a toujours les mêmes champs : type, id, texte, champ, heure, date
 - ajouter_note : texte, id = praxisId (ou ""), oui = rappel ; retirer_note, note_rappelee, arreter_rappel : id = noteId
 - modifier_praxis : id = praxisId, champ (duree, heure, frequence, importance, moment, lieu, minimum ou description), texte = valeur
 - mode_minimum : oui = actif ; pause : date = jusqu'au ; statut : texte = Maison, Dehors, Travail, En famille ou Auto, heure = jusqu'à
-- minuteur : nombre = minutes ; commencer : id, heure ; deplacer : id, heure ; projets_semaine : liste = identifiants ; barre_famille : texte = minimum ou normale ; creer_fiche : texte = nom, nombre = durée en minutes, oui = vrai (Oui) ou faux (Non)
+- minuteur : nombre = minutes ; commencer : id, heure ; deplacer : id, heure, nombre = nouvelle durée en minutes si je la donne (sinon 0) ; projets_semaine : liste = identifiants ; barre_famille : texte = minimum ou normale ; creer_fiche : texte = nom, nombre = durée en minutes, oui = vrai (Oui) ou faux (Non)
 Ci-dessous, les actions sont décrites avec leurs noms de sens (libellé, durée, praxisId, motif…) : place-les dans ces champs.
 - message : ce que tu me dis.
 - surbrillance : les mots exacts de ton message à mettre en valeur (éléments du bloc-notes cités, heure de fin, durée importante). Deux ou trois au plus, souvent aucun.
@@ -196,7 +197,7 @@ const PERIODE_DIFFICILE = /(plusieurs (jours|nuits|soirs)|depuis (des|quelques|p
 export function contexte(consigneLocale, maintenant = new Date(), { ouverture = true, dit = '' } = {}) {
   const date = d.cleDate(maintenant);
   const j = d.jourDuPlanning(maintenant);
-  const { items, minimum, remonte, matinCourt, pause } = moteur.composer(maintenant);
+  const { items, minimum, remonte, matinCourt, pause, sansPlace = [] } = moteur.composer(maintenant);
   const l = [];
   l.push(`Nous sommes ${JOURS[maintenant.getDay()]} ${maintenant.getDate()} ${MOIS[maintenant.getMonth()]} ${maintenant.getFullYear()}, il est ${heureDe(maintenant)}. Semaine ${d.semaineDe(maintenant)} de la garde alternée${d.enVacancesScolaires(maintenant) ? ', vacances scolaires' : ''}.`);
   const man = d.cache.meta.statutManuel;
@@ -257,6 +258,7 @@ export function contexte(consigneLocale, maintenant = new Date(), { ouverture = 
       if (petite) l.push(`À faire dans ce message, en plus de ta réponse : mode minimum et temps libre, propose une petite tâche due, ${petite.libelle} [${petite.id}], ${petite.duree || 20} minutes, en demandant si je la veux (bulles Oui, Non). À mon Oui : ajouter_au_programme avec cet id.`);
     }
   }
+  if (sansPlace.length) l.push(`Sans place aujourd'hui (rien ne se place après le coucher) : ${sansPlace.join(', ')}. Si j'en parle, dis-le et propose un autre jour.`);
   l.push('', 'Programme du jour (ordre chronologique) :');
   if (!items.length) l.push('- (rien)');
   for (const t of items) {
@@ -468,8 +470,12 @@ export async function appliquer(json, dit = '') {
     || (/^pause_/.test(id || '') && !demande(/pause/i))
     || (/^reserve_/.test(id || '') && !demande(/douche/i));
   const propose = /je retiens/i.test(json.message || '') && (json.message || '').includes('?');
+  // retirée puis remise aujourd'hui dans la même réponse (à une heure, avec une durée) : c'est un déplacement, pas un retrait
+  // (6/12/2026 : Rangement et Épilation disparaissaient, le retrait effaçait aussi la copie placée à son heure)
+  const remisesAujourdhui = new Set((json.actions || []).filter((x) => x.type === 'ajouter_tache' && x.praxisId && (!x.date || x.date <= auj)).map((x) => x.praxisId));
   for (const a of json.actions || []) {
     if ((a.type === 'retirer_du_jour' || a.type === 'reporter') && intouchable(a.id)) continue;
+    if (a.type === 'retirer_du_jour' && remisesAujourdhui.has(a.id)) continue;
     try {
       switch (a.type) {
         case 'ajouter_tache': {
@@ -504,11 +510,12 @@ export async function appliquer(json, dit = '') {
           }
           // déjà au programme aujourd'hui, avec une heure : c'est un déplacement, pas une copie (24/11/2026 : Mouvement recopié à 17h00
           // après le cinéma, et la copie disparaissait derrière l'original)
+          // (avec la durée dite, s'il y en a une : 6/12/2026)
           if (p && !pourMaintenant && /^\d{1,2}h\d{0,2}$/.test(a.heure || '') && (!a.date || a.date <= auj)) {
             const copie = d.cache.ponctuelles.find((x) => x.praxisId === p.id && (x.date || auj) === auj);
             const cible = copie ? copie.id : moteur.composer(new Date()).items.some((t) => t.id === p.id) ? p.id : null;
             if (cible) {
-              const ev = await d.noter('deplace', cible, { heure: a.heure.replace(/h$/, 'h00') });
+              const ev = await d.noter('deplace', cible, { heure: a.heure.replace(/h$/, 'h00'), ...(a.duree > 0 ? { duree: Math.round(a.duree) } : {}) });
               defaire.push(() => d.supprimerEvenement(ev.id));
               resume.push(`${p.libelle} à ${ev.heure}`);
               break;
@@ -622,7 +629,7 @@ export async function appliquer(json, dit = '') {
         case 'deplacer': {   // une heure pour aujourd'hui seulement (22/11/2026 : « Mouvement après le cinéma » restait en place)
           if (!existe(a.id) && !d.cache.ponctuelles.some((q) => q.id === a.id)) break;
           if (!/^\d{1,2}h\d{0,2}$/.test(a.heure || '')) break;
-          const ev = await d.noter('deplace', a.id, { heure: a.heure.replace(/h$/, 'h00') });
+          const ev = await d.noter('deplace', a.id, { heure: a.heure.replace(/h$/, 'h00'), ...(a.duree > 0 ? { duree: Math.round(a.duree) } : {}) });
           defaire.push(() => d.supprimerEvenement(ev.id));
           resume.push(`${(d.praxisParId(a.id) || d.cache.ponctuelles.find((q) => q.id === a.id)).libelle} à ${ev.heure}`);
           break;

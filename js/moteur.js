@@ -161,6 +161,8 @@ export function composer(maintenant = new Date()) {
   const dernierHoraire = new Map();
   for (const e of evs.filter((x) => (x.type === 'commence' || x.type === 'deplace') && x.heure).sort((a, b) => (a.id ?? 0) - (b.id ?? 0))) dernierHoraire.set(e.praxisId, e);
   const deplaces = new Map([...dernierHoraire].filter(([, e]) => e.type === 'deplace').map(([id, e]) => [id, e.heure]));
+  // la durée dite en la déplaçant (« rangement 1h15 », 6/12/2026)
+  const dureesDites = new Map([...dernierHoraire].filter(([, e]) => e.type === 'deplace' && e.duree > 0).map(([id, e]) => [id, e.duree]));
   const matinales = routinesDuJour.filter(estMatinale).filter((p) => !deplaces.has(p.id)).filter(garder).sort((a, b) => heureMatin(a) - heureMatin(b));
   const besoin = matinales.reduce((s, p) => s + (p.duree || 10), 0) + douche;
   const matinCourt = minimum || remonte || besoin > finMatin - lever;   // pas le temps de tout, ou remontée : petite version (§5.10)
@@ -214,7 +216,7 @@ export function composer(maintenant = new Date()) {
     const petite = !!p.minimum && (minimum || (remonte && p.section !== 'piliers'));   // remontée : piliers en entier, le reste en petit
     // le coucher suit l'heure du planning du jour (22h, ou 22h30 certains soirs)
     const heureP = /COUCHER/.test(normaliser(p.libelle)) && j.coucher ? j.coucher : p.heure;
-    fixes.push({ id: p.id, libelle: p.libelle, heure: m(deplaces.get(p.id) || heureP || REGLES.retourAuCalme), ...(deplaces.has(p.id) ? { fixe: true } : {}), duree: petite ? 5 : (p.duree || 20), type: 'routine', couleur: p.couleur, pilier: p.section === 'piliers', minimum: petite, derniere: d.derniereFois(p.id) });
+    fixes.push({ id: p.id, libelle: p.libelle, heure: m(deplaces.get(p.id) || heureP || REGLES.retourAuCalme), ...(deplaces.has(p.id) ? { fixe: true } : {}), duree: dureesDites.get(p.id) || (petite ? 5 : (p.duree || 20)), type: 'routine', couleur: p.couleur, pilier: p.section === 'piliers', minimum: petite, derniere: d.derniereFois(p.id) });
   }
   // Le lit oublié le matin revient en rentrant, avec un peu de rangement (§4.1) ; Lexis aussi
   // Passé le retour au calme, plus de lit : c'est l'heure de se coucher (19/11/2026)
@@ -250,7 +252,7 @@ export function composer(maintenant = new Date()) {
     const p = d.praxisParId(id);
     const q = !p && d.cache.ponctuelles.find((x) => x.id === id);
     if (!p && !q) continue;
-    const dureeT = p ? (p.section === 'long' ? REGLES.seanceLongCours : duree(p)) : (q.duree || 20);
+    const dureeT = dureesDites.get(id) || (p ? (p.section === 'long' ? REGLES.seanceLongCours : duree(p)) : (q.duree || 20));
     fixes.push({ id, libelle: (p || q).libelle, heure: m(h), duree: dureeT, type: p && p.section === 'routines' ? 'routine' : 'jour', couleur: (p || q).couleur || '#A66E4E',
       ponctuelle: !!q, fixe: true, derniere: p ? d.derniereFois(p.id) : undefined });
     vus.add(id);
@@ -386,6 +388,9 @@ export function composer(maintenant = new Date()) {
   let curseur = cinq(Math.max(now, debutApresMidi));   // on ne place rien dans le passé, et à l'heure ronde
   let effort = 0;
   const prochainFixe = (c) => fixesTries.find((f) => f.heure + f.duree > c);
+  const coucherFixe = fixesTries.find((x) => /COUCHER/.test(normaliser(x.libelle || '')));
+  const limiteSoir = coucherFixe ? coucherFixe.heure : finJournee + 30;
+  const sansPlace = [];
   for (const f of aPlacer) {
     if (f.prefere === 'soir' && curseur < finDiner) { curseur = finDiner; effort = 0; }
     for (let essais = 0; essais < 12; essais++) {
@@ -397,6 +402,8 @@ export function composer(maintenant = new Date()) {
     if (!f.force && famille(curseur) && f.duree > 15) continue;
     if (!f.force && f.seul && famille(curseur)) continue;   // jamais en famille (le sol, la série)
     if (curseur + f.duree > finJournee && !f.force) continue;
+    // même ajoutée, une tâche ne déborde pas sur le coucher (6/12/2026 : Rangement placé à 22h05, puis 22h50) : elle reste sans place
+    if (f.force && curseur + f.duree > limiteSoir) { sansPlace.push(f.libelle); continue; }
     placees.push({ ...f, heureMin: curseur });
     curseur += f.duree;
     effort += f.duree;
@@ -418,7 +425,7 @@ export function composer(maintenant = new Date()) {
     items.push({ ...f, heure: versHeure(f.heureMin), reportee: reportes.has(f.id), ...st });
   }
   items.sort((a, b) => m(a.heure) - m(b.heure));
-  return { items, minimum, remonte, matinCourt, pause: false };
+  return { items, minimum, remonte, matinCourt, pause: false, sansPlace };
 }
 
 // ═══ Niveau du jour et série (§5.10 point 8) ════
