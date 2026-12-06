@@ -310,7 +310,7 @@ export function composer(maintenant = new Date()) {
   let seancesLongCours = j.travail === 'aucun' ? 2 : 1;
   // une séance au long cours déjà commencée compte dans le quota du jour
   seancesLongCours -= fixes.filter((f) => f.enCours && d.praxisParId(f.id)?.section === 'long').length;
-  for (const c of candidats.sort((a, b) => (b.force - a.force) || ordre[natureDe(a.p)] - ordre[natureDe(b.p)])) {
+  for (const c of candidats.sort((a, b) => (!!b.force - !!a.force) || ordre[natureDe(a.p)] - ordre[natureDe(b.p)])) {
     if (c.p.section === 'long' && !c.force) {
       if (seancesLongCours <= 0) continue;
       if (d.derniereFois(c.p.id) === 0) continue;   // déjà avancé aujourd'hui
