@@ -241,7 +241,8 @@ export function composer(maintenant = new Date()) {
     const p = d.praxisParId(id);
     const q = !p && d.cache.ponctuelles.find((x) => x.id === id);
     if (!p && !q) continue;
-    const dureeT = p ? (p.section === 'long' ? REGLES.seanceLongCours : duree(p)) : (q.duree || 20);
+    // la durée dite en la commençant (« appli, 25 minutes, maintenant », 6/12/2026 : elle reprenait les 45 minutes de la fiche)
+    const dureeT = dernierHoraire.get(id)?.duree > 0 ? dernierHoraire.get(id).duree : p ? (p.section === 'long' ? REGLES.seanceLongCours : duree(p)) : (q.duree || 20);
     fixes.push({ id, libelle: (p || q).libelle, heure: m(h), duree: dureeT, type: p && p.section === 'routines' ? 'routine' : 'jour', couleur: (p || q).couleur || '#A66E4E',
       ponctuelle: !!q, enCours: true, derniere: p ? d.derniereFois(p.id) : undefined });
     vus.add(id);

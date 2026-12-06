@@ -503,7 +503,7 @@ export async function appliquer(json, dit = '') {
           if (pourMaintenant) { const x = new Date(); const t5 = Math.round((x.getHours() * 60 + x.getMinutes()) / 5) * 5; a.heure = `${Math.floor(t5 / 60)}h${String(t5 % 60).padStart(2, '0')}`; }
           // une praxis de la bibliothèque que je commence maintenant : elle est commencée, pas recopiée (22/11/2026 : « je débute le rangement »)
           if (pourMaintenant && p) {
-            const ev = await d.noter('commence', p.id, { heure: a.heure });
+            const ev = await d.noter('commence', p.id, { heure: a.heure, ...(a.duree > 0 ? { duree: Math.round(a.duree) } : {}) });
             defaire.push(() => d.supprimerEvenement(ev.id));
             resume.push(`${p.libelle} commencée à ${a.heure}`);
             break;
