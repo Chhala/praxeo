@@ -137,6 +137,8 @@ export function composer(maintenant = new Date()) {
   const ens = (...types) => new Set(evs.filter((e) => types.includes(e.type)).map((e) => e.praxisId));
   // « raté » (1/12/2026) : sort du programme comme un retrait, mais reste manqué dans l'essentiel (le joker joue)
   const faits = ens('fait'), minis = ens('minimum'), retires = ens('retire', 'empeche', 'manque'), reportes = ens('reporte');
+  // retirer une tâche du jour retire aussi sa praxis pour aujourd'hui (8/12/2026 : Épilation retirée revenait aussitôt comme tâche due)
+  for (const q of d.cache.ponctuelles) if (q.praxisId && retires.has(q.id)) retires.add(q.praxisId);
   const ajoutees = evs.filter((e) => e.type === 'ajoute').map((e) => e.praxisId);
   const etat = (id) => ({ faite: faits.has(id) || minis.has(id), enMinimum: minis.has(id) });
 

@@ -237,13 +237,11 @@ function sectionIA() {
     ${rang('Coût du mois', `<span class="reg-valeur">${echapper(montant(coutDuMois().usd))}</span>`)}`;
 }
 
-// Une seule unité à la fois, avec son symbole : en cents sous 1 $ (« 0,34 ¢ », « 12 ¢ »), en dollars au-delà (« 1,40 $ »)
+// En dollars (8/12/2026 : « je préfère en $ ») : « 0,11 $ », « 1,40 $ » ; sous un cent, deux chiffres utiles (« 0,0032 $ »)
 function montant(usd) {
-  if (!usd) return '0 ¢';
-  if (usd >= 1) return `${usd.toFixed(2).replace('.', ',')} $`;
-  const cent = usd * 100;
-  const txt = cent < 1 ? cent.toFixed(2) : cent < 10 ? cent.toFixed(1) : String(Math.round(cent));
-  return `${txt.replace('.', ',').replace(/,0$/, '')} ¢`;
+  if (!usd) return '0 $';
+  const t = usd >= 0.01 ? usd.toFixed(2) : usd.toPrecision(2);
+  return `${t.replace('.', ',')} $`;
 }
 
 // Corriger un fait (§5.7) : la phrase et son thème ; la date passe à aujourd'hui

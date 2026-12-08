@@ -24,11 +24,11 @@ const SVG_MICRO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20l1.
 const SVG_FLECHE = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M6 16 H27"/><path d="M21 11 L28 16 L21 21 Z" fill="#fff"/><path d="M3 12 L8 16 L3 20 M7 12 L12 16 L7 20"/></svg>';
 const SVG_CHEVRON = '<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6l-6 6"/></svg>';
 
-// Coût lisible : « 0,05 centime », « 2,1 centimes »
+// Coût lisible, en dollars (8/12/2026) : « 0,0032 $ », « 0,11 $ »
 function formatCout(usd) {
-  const c = usd * 100;
-  const t = c < 0.1 ? c.toFixed(3) : c < 10 ? c.toFixed(2) : c.toFixed(1);
-  return `${t.replace('.', ',')} centime${c >= 2 ? 's' : ''}`;
+  if (!usd) return '0 $';
+  const t = usd >= 0.01 ? usd.toFixed(2) : usd.toPrecision(2);
+  return `${t.replace('.', ',')} $`;
 }
 
 // Bruit d'écriture (§6.1), discret et désactivable.
