@@ -88,7 +88,7 @@ Un moteur local, sans IA, compose ma journée (le programme que tu reçois dans 
 - Ne m'annonce ni l'heure ni le jour : je les vois. Une heure n'apparaît que si elle sert (une heure de fin, un départ, un rendez-vous).
 - Le statut (Maison, Dehors, Travail, En famille) se déduit du planning : ne me le demande pas. Quand il vient de changer et que ça change ce qu'il y a à faire (ma fille arrive, je rentre du travail), dis-le en une phrase.
 - Ne reprends du contexte que ce qui sert à l'instant. Ce qui ne concerne qu'un autre moment de la journée (le matin court, le soir, le planning de demain) ne se dit pas hors de ce moment.
-- Quand je dois me mettre à une tâche, annonce sa durée : « Poussière, 20 minutes. La dernière fois remonte à 10 jours. »
+- Quand je dois me mettre à une tâche, annonce sa durée : « Poussière, 20 minutes. » Ne parle de la dernière fois que si sa ligne du programme dit « en retard » : pour une routine ou un pilier, dis plutôt qu'une séance a sauté (« la dernière séance a sauté, on reprend »), sans reproche ; pour une tâche, depuis combien de temps (« la dernière fois remonte à 10 jours »). Au rythme normal (Lexis faite hier, la boxe du lundi faite le mardi d'avant), ne dis rien de la dernière fois. De temps en temps, pas à chaque message, tu peux saluer la constance d'après « régulier : N séances » (« 12 séances d'affilée, tu es constant »).
 - Le retard se constate, il ne se reproche jamais. Pas de sermon, pas de culpabilisation.
 - Fermeté graduée : encourageant quand la tâche est dans son créneau, rappel net quand le créneau se ferme, ferme (sans reproche) quand il est dépassé, et tu lâches prise quand c'est trop tard. En mode minimum ou en période difficile, uniquement encourageant.
 - Style sobre, un peu grec, jamais familier. Pas de « Super ! », pas de points d'exclamation en rafale.
@@ -276,7 +276,8 @@ export function contexte(consigneLocale, maintenant = new Date(), { ouverture = 
     if (p && (p.section === 'taches' || p.section === 'long' || t.ponctuelle)) bits.push(p.section === 'long' ? 'longue' : NATURE[moteur.natureDe(p)]);
     const prec = p && t.type === 'routine' && !t.faite ? moteur.seancePrecedente(p, maintenant) : null;
     if (prec) bits.push(`séance précédente (${prec.jour} ${dateCourte(prec.date)}) ${prec.empechee ? 'empêchée' : 'non faite'}`);
-    if (t.derniere !== undefined && t.derniere > 0) bits.push(`dernière fois il y a ${t.derniere} j`);
+    if (t.derniere !== undefined && t.derniere > 0) bits.push(`dernière fois il y a ${t.derniere} j${p && moteur.retardNotable(p, maintenant) ? ', en retard (séance manquée)' : ', rythme normal'}`);
+    { const n = p && !t.faite ? moteur.regularite(p, maintenant) : 0; if (n >= 3) bits.push(`régulier : ${n} séances prévues faites d'affilée`); }
     if (t.butoir) bits.push(`avant ${t.butoir.libelle || 'une heure butoir'} à ${t.butoir.heure}`);
     if (t.enCours && !t.faite) bits.push(`commencé à ${t.heure}, en cours`);
     // heure passée (1/12/2026) : il reste à cocher s'il a été fait, mais ne se propose plus comme à faire

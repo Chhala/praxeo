@@ -121,6 +121,45 @@ export function seancePrecedente(p, maintenant = new Date()) {
   return null;
 }
 
+// « La dernière fois remonte à… » ne se dit que si une séance a vraiment manqué (17/12/2026 : Lexis « il y a 1 jour »,
+// la boxe « il y a 6 jours » un lundi, c'est le rythme normal) : une tâche au-delà de sa fréquence, un projet laissé plus
+// d'une semaine, une routine dont un jour prévu est passé sans elle depuis la dernière fois
+export function retardNotable(p, maintenant = new Date()) {
+  if (!p) return false;
+  const der = d.derniereFois(p.id);
+  if (der === undefined || der <= 1) return false;
+  if (p.section === 'taches') return urgenceTache(p, maintenant) > 1;
+  if (p.section === 'long') return der > 7;
+  if (p.section !== 'routines' && p.section !== 'piliers') return false;
+  const jours = p.jours && p.jours.length ? p.jours.map(Number) : null;
+  const x = new Date(maintenant);
+  for (let i = 1; i < Math.min(der, 60); i++) {
+    x.setDate(x.getDate() - 1);
+    if (jours && !jours.includes(d.jourSemaine(x))) continue;
+    if (d.cache.jours.get(d.cleDate(x))?.niveau === 'pause') continue;
+    return true;
+  }
+  return false;
+}
+
+// Régularité d'une routine (17/12/2026 : « tu es constant ») : les séances prévues faites d'affilée, avant aujourd'hui
+export function regularite(p, maintenant = new Date()) {
+  if (!p || (p.section !== 'routines' && p.section !== 'piliers')) return 0;
+  const jours = p.jours && p.jours.length ? p.jours.map(Number) : null;
+  const faits = new Set(d.cache.events.filter((e) => e.praxisId === p.id && (e.type === 'fait' || e.type === 'minimum')).map((e) => e.date));
+  const x = new Date(maintenant);
+  let n = 0;
+  for (let i = 0; i < 120; i++) {
+    x.setDate(x.getDate() - 1);
+    if (jours && !jours.includes(d.jourSemaine(x))) continue;
+    const cle = d.cleDate(x);
+    if (d.cache.jours.get(cle)?.niveau === 'pause') continue;
+    if (!faits.has(cle)) break;
+    n++;
+  }
+  return n;
+}
+
 // ═══ Composition de la journée ═════════════════
 // Renvoie la journée entière (faite ou non), dans l'ordre : le programme affiché en tire les 8 premières non faites.
 export function composer(maintenant = new Date()) {

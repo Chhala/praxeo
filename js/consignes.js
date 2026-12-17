@@ -108,6 +108,13 @@ export function consigne(item, maintenant = new Date()) {
     return `${item.libelle} : ${court ? `${court.charAt(0).toLowerCase()}${court.slice(1)}, ` : ''}${temps}. ${raison}`;
   }
   let s = `${item.libelle}, ${temps}.`;
-  if (item.derniere > 1) s += ` La dernière fois remonte à ${item.derniere} jours.`;
+  // la dernière fois, seulement s'il y a eu un raté ; sinon, de temps en temps, la constance (17/12/2026)
+  const p = d.praxisParId(item.id);
+  if (item.derniere > 1 && moteur.retardNotable(p, maintenant)) {
+    s += p.section === 'routines' || p.section === 'piliers' ? ' La dernière séance prévue a sauté : on reprend.' : ` La dernière fois remonte à ${item.derniere} jours.`;
+  } else {
+    const n = moteur.regularite(p, maintenant);
+    if (n >= 7 && n % 7 === 0) s += ` ${n} séances d'affilée : tu es constant.`;
+  }
   return s;
 }
