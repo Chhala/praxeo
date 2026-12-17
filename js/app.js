@@ -245,6 +245,13 @@ function valider(id) {
       annuler.enregistrer(`${t.libelle} : fait`, async () => { await donnees.supprimerEvenement(ev.id); await moteur.majNiveauDuJour(); });
     }
     await moteur.majNiveauDuJour();
+    // la réponse d'ouverture de Kairos, encore attendue, parlerait de ce qui vient d'être fait (17/12/2026) :
+    // on l'abandonne, la consigne locale (recalculée) prend sa place
+    if (coach.ouverture) {
+      coach.ouverture = null; coach.flux = false;
+      // compte comme une ouverture faite : pas de nouvel appel au prochain retour dans l'heure
+      await donnees.ecrireMeta('dernierCoach', { texte: '', surbrillance: [], instant: Date.now(), date: donnees.aujourdhui() });
+    }
     rafraichir();
   };
   if (li && !li.classList.contains('explose')) {
@@ -573,13 +580,18 @@ const coach = {
       return;
     }
     this.afficher('', ouverture ? 'coach' : 'reponse', { flux: true, claude: true });
+    const jeton = ouverture ? (this.ouverture = {}) : null;
     try {
-      const r = await coachIA.demander(texte, { consigneLocale: locale, relance, surMessage: (m) => this.majFlux(m) });
+      const r = await coachIA.demander(texte, { consigneLocale: locale, relance, surMessage: (m) => { if (!jeton || this.ouverture === jeton) this.majFlux(m); } });
+      if (jeton && this.ouverture !== jeton) return;   // une tâche validée entre-temps : réponse dépassée
+      this.ouverture = null;
       if (r.principal && r.autre) { this.comparer(r); return; }
       await this.garder(r, r.principal || r.autre);
     } catch (e) {
       console.warn('[Praxeo] coach', e);
-      if (ouverture) { this.finFlux(locale, { claude: false }); return; }   // à l'ouverture : la consigne locale, sans bruit
+      if (jeton && this.ouverture !== jeton) return;
+      this.ouverture = null;
+      if (ouverture) { this.finFlux(consigne(), { claude: false }); return; }   // à l'ouverture : la consigne locale, sans bruit
       if (e.reseau && navigator.onLine === false) await coachIA.mettreEnAttente(texte);
       this.finFlux(coachIA.expliquer(e));
     }
@@ -597,13 +609,18 @@ const coach = {
   async ouvrirAvec(pre) {
     if (!pre) { this.parler(null); return; }
     this.afficher('', 'coach', { flux: true, claude: true });
+    const jeton = (this.ouverture = {});
     try {
       const r = await pre.p;
+      if (this.ouverture !== jeton) return;   // une tâche validée entre-temps : réponse dépassée (17/12/2026)
+      this.ouverture = null;
       if (r.principal && r.autre) { this.comparer(r); return; }
       await this.garder(r, r.principal || r.autre);
     } catch (e) {
       console.warn('[Praxeo] coach', e);
-      this.finFlux(pre.locale, { claude: false });
+      if (this.ouverture !== jeton) return;
+      this.ouverture = null;
+      this.finFlux(consigne(), { claude: false });
     }
   },
 

@@ -76,7 +76,14 @@ export function consigne(item, maintenant = new Date()) {
   if (!d.cache.praxis.length) return 'Bienvenue. Pour commencer, importe ta sauvegarde : Réglages, Données, Importer.';
   const f = d.cache.meta.pauseJusquau;
   if (f && f >= d.cleDate(maintenant)) return `Praxeo est en pause jusqu'au ${dateLisible(f)}. Repose-toi, la série t'attend.`;
-  if (!item) return 'Tout est fait pour aujourd\'hui. Profite de ta soirée.';
+  if (!item) {
+    // le coucher validé : la journée est finie, c'est bonne nuit, pas « profite de ta soirée » (17/12/2026)
+    const date = d.cleDate(maintenant);
+    const couche = d.cache.praxis.some((p) => p.section === 'piliers' && /COUCHER/.test(normaliser(p.libelle))
+      && d.cache.events.some((e) => e.date === date && e.praxisId === p.id && (e.type === 'fait' || e.type === 'minimum')));
+    if (couche) return 'Tout est fait pour aujourd\'hui. Bonne nuit.';
+    return 'Tout est fait pour aujourd\'hui. Profite de ta soirée.';
+  }
 
   // Une idée rattachée à cette praxis : rappelée au début de la séance (§5.4)
   const idee = d.cache.notes.find((n) => n.praxisId && n.praxisId === item.id);

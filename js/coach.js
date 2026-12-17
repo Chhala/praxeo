@@ -258,6 +258,12 @@ export function contexte(consigneLocale, maintenant = new Date(), { ouverture = 
       if (petite) l.push(`À faire dans ce message, en plus de ta réponse : mode minimum et temps libre, propose une petite tâche due, ${petite.libelle} [${petite.id}], ${petite.duree || 20} minutes, en demandant si je la veux (bulles Oui, Non). À mon Oui : ajouter_au_programme avec cet id.`);
     }
   }
+  // le coucher validé ce soir : la journée est finie (17/12/2026 : Kairos disait « profite de ta soirée » à 22h)
+  {
+    const coucher = d.cache.praxis.find((p) => p.section === 'piliers' && /COUCHER/.test(p.libelle.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase()));
+    if (coucher && d.cache.events.some((e) => e.date === d.cleDate(maintenant) && e.praxisId === coucher.id && (e.type === 'fait' || e.type === 'minimum')))
+      l.push("Le coucher est validé : ma journée est finie, je vais dormir. Ne propose plus rien pour ce soir ; souhaite-moi bonne nuit (jamais « profite de ta soirée »).");
+  }
   if (sansPlace.length) l.push(`Sans place aujourd'hui (rien ne se place après le coucher) : ${sansPlace.join(', ')}. Si j'en parle, dis-le et propose un autre jour.`);
   l.push('', 'Programme du jour (ordre chronologique) :');
   if (!items.length) l.push('- (rien)');
