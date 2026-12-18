@@ -24,6 +24,17 @@ const SVG_MICRO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20l1.
 const SVG_FLECHE = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M6 16 H27"/><path d="M21 11 L28 16 L21 21 Z" fill="#fff"/><path d="M3 12 L8 16 L3 20 M7 12 L12 16 L7 20"/></svg>';
 const SVG_CHEVRON = '<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6l-6 6"/></svg>';
 
+// Curseur en fin de texte (champ modifiable), pour corriger la dictée au clavier
+function placerCurseurFin(el) {
+  const sel = window.getSelection();
+  if (!sel) return;
+  const r = document.createRange();
+  r.selectNodeContents(el);
+  r.collapse(false);
+  sel.removeAllRanges();
+  sel.addRange(r);
+}
+
 // Coût lisible, en dollars (8/12/2026) : « 0,0032 $ », « 0,11 $ »
 function formatCout(usd) {
   if (!usd) return '0 $';
@@ -427,7 +438,7 @@ const coach = {
   arreterMinuteurs() {
     clearInterval(this.minuteurFrappe); this.minuteurFrappe = null;
     clearTimeout(this.minuteurRetour);
-    clearTimeout(this.minuteurEnvoi);
+    this.annulerEnvoi();
     clearTimeout(this.minuteurMaxime);
   },
 
@@ -659,9 +670,18 @@ const coach = {
   toucherZone() {
     if (this.flux) return;                                  // une réponse arrive : on la laisse finir
     if (this.minuteurFrappe) { this.montrerTout(); return; }   // tap = tout afficher d'un coup
-    clearTimeout(this.minuteurEnvoi);                       // tap pendant le délai = annuler l'envoi
+    // tap pendant la dictée ou le délai = pas d'envoi : je corrige au clavier ce que la dictée a mal compris (18/12/2026)
+    const corrige = !!this.reco || !!this.minuteurEnvoi;
+    this.annulerEnvoi();
+    if (this.reco) { this.corrige = true; try { this.reco.abort(); } catch { /* déjà arrêté */ } }
     if (this.mode !== 'saisie') this.passerEnSaisie('');
     this.el.focus();
+    if (corrige) placerCurseurFin(this.el);
+  },
+
+  annulerEnvoi() {
+    clearTimeout(this.minuteurEnvoi);
+    this.minuteurEnvoi = null;
   },
 
   passerEnSaisie(texte) {
@@ -693,6 +713,7 @@ const coach = {
     const Reco = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Reco) { this.passerEnSaisie(''); this.el.focus(); return; }   // à défaut : dictée du clavier
     this.passerEnSaisie('');
+    this.corrige = false;
     const r = new Reco();
     r.lang = 'fr-FR';
     r.continuous = false;
@@ -701,6 +722,7 @@ const coach = {
     this.btn.classList.add('ecoute');
     this.majBouton();
     r.onresult = (e) => {
+      if (this.corrige) return;   // je corrige déjà au clavier : la dictée n'écrit plus
       let t = '';
       for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript;
       this.el.textContent = t;
@@ -713,9 +735,12 @@ const coach = {
       this.btn.classList.remove('ecoute');
       this.majBouton();
       // délai de silence choisi dans Réglages (0,5 / 1 / 1,5 s) : le temps de corriger avant l'envoi
-      const delai = Math.round((parseFloat(String(donnees.reglage('delai')).replace(',', '.')) || 1) * 1000);
-      if (this.texteSaisi() && donnees.reglage('envoiAuto')) this.minuteurEnvoi = setTimeout(() => this.envoyer(), Math.min(delai, 1500));
-      else if (this.texteSaisi()) this.majBouton();
+      if (this.corrige) { this.corrige = false; this.majBouton(); return; }   // touché pendant la dictée : rien ne part
+      const delai = Math.min(1500, Math.round((parseFloat(String(donnees.reglage('delai')).replace(',', '.')) || 1) * 1000));
+      if (this.texteSaisi() && donnees.reglage('envoiAuto')) {
+        // un toucher sur le texte pendant le délai l'arrête, pour corriger
+        this.minuteurEnvoi = setTimeout(() => { this.minuteurEnvoi = null; this.envoyer(); }, delai);
+      } else if (this.texteSaisi()) this.majBouton();
       else this.afficher(consigne());
     };
     r.onerror = () => { /* onend suit toujours */ };
