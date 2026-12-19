@@ -236,7 +236,7 @@ export async function terminerPonctuelle(id) {
   const q = cache.ponctuelles.find((x) => x.id === id);
   if (!q) return null;
   // une séance sur une praxis existante (q.praxisId) est notée au nom de cette praxis : elle nourrit ses stats
-  const ev = await noter('fait', q.praxisId || id, { ponctuelle: q.libelle, duree: q.duree });
+  const ev = await noter('fait', q.praxisId || id, { ponctuelle: q.libelle, duree: q.duree, ...(q.couleur ? { couleur: q.couleur } : {}) });
   cache.ponctuelles = cache.ponctuelles.filter((x) => x.id !== id);
   await db.supprimer('ponctuelles', id);
   return { q, ev };

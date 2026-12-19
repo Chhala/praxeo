@@ -278,6 +278,13 @@ function rendreLignes() {
   const routines = [...etat.journee.filter((t) => t.type === 'routine'), ...etat.horsProgramme];
   // avec ce qui n'a plus de place avant le coucher : toujours visible et validable ici (19/12/2026)
   const jour = [...etat.journee.filter((t) => t.type === 'jour'), ...(etat.horsPlace || [])];
+  // une tâche ponctuelle faite disparaît des données (§3.4) : la ligne la garde, barrée, jusqu'au soir (19/12/2026 : Poussière)
+  const deja = new Set(jour.map((t) => t.id));
+  for (const e of donnees.cache.events) {
+    if (e.date !== donnees.aujourdhui() || e.type !== 'fait' || !e.ponctuelle || deja.has(e.praxisId)) continue;
+    deja.add(e.praxisId);
+    jour.push({ id: e.praxisId, libelle: e.ponctuelle, couleur: e.couleur || donnees.praxisParId(e.praxisId)?.couleur || '#A66E4E', faite: true });
+  }
   const lignes = [
     { nom: 'Routines', items: routines, val: `${routines.filter((t) => t.faite).length} / ${routines.length}` },
     { nom: 'Jour', items: jour, val: jour.filter((t) => !t.faite).length },
