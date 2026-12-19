@@ -206,7 +206,7 @@ const estPause = (t) => t.type === 'pause';
 // Relit le programme du jour sur l'appareil et redessine l'accueil.
 // garderMessage : on ne remplace pas ce que le coach (Claude) vient de dire.
 function rafraichir({ garderMessage = false } = {}) {
-  etat.journee = moteur.composer().items;
+  { const c = moteur.composer(); etat.journee = c.items; etat.horsPlace = c.horsPlace || []; }
   rendreProgramme();
   rendreLignes();
   afficherSerie(moteur.serie());
@@ -228,7 +228,7 @@ function rendreProgramme() {
 function valider(id) {
   // les bulles viennent de bouger (tâche retirée, ajoutée…) : un toucher dans les 0,8 s suivantes visait sans doute une autre bulle
   if (Date.now() - etat.dernierRendu < 800) return;
-  const t = etat.journee.find((x) => x.id === id) || (etat.horsProgramme || []).find((x) => x.id === id);
+  const t = etat.journee.find((x) => x.id === id) || (etat.horsProgramme || []).find((x) => x.id === id) || (etat.horsPlace || []).find((x) => x.id === id);
   if (!t || t.faite) return;
   const li = $(`.tache[data-id="${CSS.escape(id)}"]`);
   const finir = async () => {
@@ -276,7 +276,8 @@ function rendreLignes() {
   // avec celles que le programme n'affiche plus : on peut toujours les valider ici (27/11/2026)
   etat.horsProgramme = moteur.routinesHorsProgramme(etat.journee);
   const routines = [...etat.journee.filter((t) => t.type === 'routine'), ...etat.horsProgramme];
-  const jour = etat.journee.filter((t) => t.type === 'jour');
+  // avec ce qui n'a plus de place avant le coucher : toujours visible et validable ici (19/12/2026)
+  const jour = [...etat.journee.filter((t) => t.type === 'jour'), ...(etat.horsPlace || [])];
   const lignes = [
     { nom: 'Routines', items: routines, val: `${routines.filter((t) => t.faite).length} / ${routines.length}` },
     { nom: 'Jour', items: jour, val: jour.filter((t) => !t.faite).length },
@@ -851,7 +852,7 @@ async function init() {
     if (j && j.source === 'v2' && j.minimum && (j.niveau === 1 || j.plus === undefined)) await moteur.majNiveauDuJour(x);
   }
   etat.messageDuJour = consignes.messageDuJour();
-  etat.journee = moteur.composer().items;
+  { const c = moteur.composer(); etat.journee = c.items; etat.horsPlace = c.horsPlace || []; }
   afficherSerie(moteur.serie());
   rendreProgramme();
   rendreLignes();

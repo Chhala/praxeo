@@ -67,7 +67,7 @@ export function versAction(x = {}) {
     case 'pause': return { type: t, jusquau: x.date };
     case 'statut': return { type: t, valeur: x.texte, jusqua: x.heure };
     case 'minuteur': return { type: t, minutes: x.nombre };
-    case 'commencer': return { type: t, id: x.id, heure: x.heure };
+    case 'commencer': return { type: t, id: x.id, heure: x.heure, duree: x.nombre };
     case 'deplacer': return { type: t, id: x.id, heure: x.heure, duree: x.nombre };
     case 'projets_semaine': return { type: t, praxisIds: x.liste || [] };
     case 'barre_famille': return { type: t, niveau: x.texte };
@@ -159,7 +159,7 @@ Ci-dessous, les actions sont décrites avec leurs noms de sens (libellé, durée
   - modifier_praxis : seulement après mon accord explicite. duree et frequence en nombre de jours ou minutes (« 25 »), heure au format « 18h30 », importance : essentielle, utile ou bonus.
   - deplacer : changer l'heure d'une tâche du programme, pour aujourd'hui seulement (« mets Mouvement après le cinéma », « le sol à 17h ») : son id et la nouvelle heure (« 18h15 »), calculée d'après le programme et le contexte (la fin du cinéma, d'une absence, d'un rendez-vous). Pour tous les jours : modifier_praxis heure, après mon accord. Si je demande deux choses (« déplace Mouvement et je commence le rangement »), fais les deux actions. Jamais à l'heure du coucher ni après : rien ne se place après le coucher, pas même le dîner ; si une absence couvre le dîner, il se prend avant (le moteur l'avance) ou pendant, dis-le en une phrase. Une séance à heure fixe recouverte par l'absence (la boxe de 18h30 sous un club de 19h) saute ce jour-là : dis-le, ne dis pas qu'elle se replace.
   - creer_fiche : quand je redemande une tâche que le contexte range parmi les « tâches demandées plusieurs fois sans fiche », ajoute-la comme d'habitude, puis demande une fois, dans le même message, si je veux lui créer une fiche (bulles Oui, Non). À mon Oui : creer_fiche avec texte = son nom, nombre = sa durée, oui vrai ; la fiche se crée dans Praxis > Tâches, je la compléterai. À mon Non : creer_fiche avec oui faux, on n'en reparle pas avant un mois.
-  - commencer : quand je dis que j'ai commencé une tâche (« j'ai commencé le rangement il y a 45 minutes »), son id et l'heure de début (« 14h15 », calculée depuis l'heure du contexte). Une tâche « commencé à …, en cours » ne se redonne jamais comme à commencer : parle du temps qu'il reste.
+  - commencer : quand je dis que j'ai commencé une tâche (« j'ai commencé le rangement il y a 45 minutes »), son id, l'heure de début (« 14h15 », calculée depuis l'heure du contexte) et, si je l'ai dite, la durée en minutes (nombre). Une tâche « commencé à …, en cours » ne se redonne jamais comme à commencer : parle du temps qu'il reste.
   - mode_minimum, pause (jusquau au format AAAA-MM-JJ ; "" pour reprendre), statut (« je suis dehors » ; jusqua au format « 19h00 », ou "" pour la journée ; Auto pour revenir au statut déduit), minuteur (en minutes, quand je l'accepte), projets_semaine (identifiants des praxis choisies dimanche), barre_famille (quand j'accepte de relever ou de redescendre la barre des jours en famille).
 - memoire : ce que tu retiens durablement de moi, en phrases courtes à la première personne, comme si je les écrivais (« Je fais mes courses au travail, en fin de service, 20 minutes au plus. »). Thèmes : Planning, Préférences, Habitudes, Forme.
   - Quand je t'apprends quelque chose de durable (une habitude, une préférence, une contrainte qui revient), ton message commence par « Je retiens : … » suivi de la phrase, puis « ? », avec les bulles Oui et Corriger ; memoire reste vide. À mon Oui, écris ce fait, tel quel. Si je dis « Retiens que… », écris-le directement.
@@ -629,7 +629,8 @@ export async function appliquer(json, dit = '') {
         case 'minuteur': if (a.minutes > 0) minuteur = a.minutes; break;
         case 'commencer': {
           if (!existe(a.id) && !d.cache.ponctuelles.some((q) => q.id === a.id)) break;
-          const ev = await d.noter('commence', a.id, /^\d{1,2}h\d{2}$/.test(a.heure || '') ? { heure: a.heure } : {});
+          // avec la durée dite (19/12/2026 : « appli 25 minutes » commencée gardait les 45 de la fiche)
+          const ev = await d.noter('commence', a.id, { ...(/^\d{1,2}h\d{2}$/.test(a.heure || '') ? { heure: a.heure } : {}), ...(a.duree > 0 ? { duree: Math.round(a.duree) } : {}) });
           defaire.push(() => d.supprimerEvenement(ev.id));
           break;
         }

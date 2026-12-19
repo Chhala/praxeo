@@ -429,11 +429,24 @@ export function composer(maintenant = new Date()) {
   fixesTries.sort((a, b) => a.heure - b.heure);   // l'ordre a pu changer : le placement suit les heures réelles
   let curseur = cinq(Math.max(now, debutApresMidi));   // on ne place rien dans le passé, et à l'heure ronde
   let effort = 0;
-  const prochainFixe = (c) => fixesTries.find((f) => f.heure + f.duree > c);
+  // un bloc déjà fait (Lire 10 pages cochée l'après-midi) ne garde pas sa place du soir (19/12/2026)
+  const bloqueEncore = (f) => !['routine', 'jour'].includes(f.type) || !etat(f.id).faite;
+  const prochainFixe = (c) => fixesTries.find((f) => f.heure + f.duree > c && bloqueEncore(f));
   const coucherFixe = fixesTries.find((x) => /COUCHER/.test(normaliser(x.libelle || '')));
   const limiteSoir = coucherFixe ? coucherFixe.heure : finJournee + 30;
-  const sansPlace = [];
+  const sansPlace = [], horsPlace = [];
   for (const f of aPlacer) {
+    // déjà faite (ajoutée puis cochée) : à l'heure où elle a été faite, sans prendre de place devant moi
+    // (19/12/2026 : Lexis, Échauffement, Exercice 1 faits le matin étaient replacés « maintenant » et poussaient le reste)
+    if (etat(f.id).faite) {
+      const ev = evs.find((e) => e.praxisId === f.id && (e.type === 'fait' || e.type === 'minimum') && e.heure);
+      placees.push({ ...f, heureMin: ev ? m(ev.heure) : Math.min(curseur, now) });
+      continue;
+    }
+    // ce qui ne trouve pas de place ne déplace pas le curseur : la tâche suivante, plus courte, peut encore tenir
+    // (19/12/2026 : Projet, 1h15, trop long pour la soirée, emportait Décoration de Noël, Rangement et Poussière)
+    const avant = { curseur, effort };
+    const passer = () => { ({ curseur, effort } = avant); };
     if (f.prefere === 'soir' && curseur < finDiner) { curseur = finDiner; effort = 0; }
     for (let essais = 0; essais < 12; essais++) {
       const fx = prochainFixe(curseur);
@@ -441,11 +454,11 @@ export function composer(maintenant = new Date()) {
       if (fx && curseur + f.duree > fx.heure) { curseur = cinq(fx.heure + fx.duree); effort = 0; continue; }
       break;
     }
-    if (!f.force && famille(curseur) && f.duree > 15) continue;
-    if (!f.force && f.seul && famille(curseur)) continue;   // jamais en famille (le sol, la série)
-    if (curseur + f.duree > finJournee && !f.force) continue;
+    if (!f.force && famille(curseur) && f.duree > 15) { passer(); continue; }
+    if (!f.force && f.seul && famille(curseur)) { passer(); continue; }   // jamais en famille (le sol, la série)
+    if (curseur + f.duree > finJournee && !f.force) { passer(); continue; }
     // même ajoutée, une tâche ne déborde pas sur le coucher (6/12/2026 : Rangement placé à 22h05, puis 22h50) : elle reste sans place
-    if (f.force && curseur + f.duree > limiteSoir) { sansPlace.push(f.libelle); continue; }
+    if (f.force && curseur + f.duree > limiteSoir) { sansPlace.push(f.libelle); horsPlace.push({ ...f, heure: '', ...etat(f.id) }); passer(); continue; }
     placees.push({ ...f, heureMin: curseur });
     curseur += f.duree;
     effort += f.duree;
@@ -459,7 +472,9 @@ export function composer(maintenant = new Date()) {
   }
 
   for (const f of fixesTries) {
-    const st = f.type === 'routine' || f.ponctuelle || f.enCours ? etat(f.id) : { faite: faits.has(f.id) || f.heure + f.duree <= now };
+    // une tâche placée à heure fixe (déplacée par Kairos) reste à cocher une fois son heure passée : seuls les repas,
+    // pauses et réserves passent d'eux-mêmes (19/12/2026)
+    const st = f.type === 'routine' || f.type === 'jour' || f.ponctuelle || f.enCours ? etat(f.id) : { faite: faits.has(f.id) || f.heure + f.duree <= now };
     items.push({ ...f, heure: versHeure(f.heure), ...st });
   }
   for (const f of placees) {
@@ -467,7 +482,7 @@ export function composer(maintenant = new Date()) {
     items.push({ ...f, heure: versHeure(f.heureMin), reportee: reportes.has(f.id), ...st });
   }
   items.sort((a, b) => m(a.heure) - m(b.heure));
-  return { items, minimum, remonte, matinCourt, pause: false, sansPlace };
+  return { items, minimum, remonte, matinCourt, pause: false, sansPlace, horsPlace };
 }
 
 // ═══ Niveau du jour et série (§5.10 point 8) ════
