@@ -9,6 +9,14 @@ import { normaliser } from './estimations.js';
 const dateLisible = (iso) => { const [, mo, j] = iso.split('-'); return `${Number(j)}/${Number(mo)}`; };
 const listeFr = (mots) => (mots.length <= 1 ? mots.join('') : `${mots.slice(0, -1).join(', ')} et ${mots[mots.length - 1]}`);
 
+// Une routine ou un pilier n'est « à placer en premier » que s'il est prévu aujourd'hui
+// (19/12/2026 : Pieds au sol, raté vendredi, ajouté un samedi et placé l'après-midi)
+function prevuAujourdhui(id, maintenant) {
+  const p = d.praxisParId(id);
+  if (!p || !p.jours || !p.jours.length) return true;
+  return p.jours.map(Number).includes(d.jourSemaine(maintenant));
+}
+
 // ── Message du jour : dit une seule fois, à la première ouverture (mode minimum, rappel de la veille) ──
 export function messageDuJour(maintenant = new Date()) {
   const date = d.cleDate(maintenant);
@@ -38,7 +46,7 @@ export function messageDuJour(maintenant = new Date()) {
   if (jourHier && jourHier.niveau !== 'pause' && !jourHier.minimum && jourHier.niveau !== 2) {
     // déjà rattrapé aujourd'hui (Lexis raté hier, fait ce matin) : rien à rappeler
     const faitAujourdhui = (id) => d.cache.events.some((e) => e.date === date && e.praxisId === id && (e.type === 'fait' || e.type === 'minimum'));
-    const manques = moteur.essentielDuJour(hier).filter((x) => !x.faite && !faitAujourdhui(x.id)).map((x) => x.libelle.toLowerCase());
+    const manques = moteur.essentielDuJour(hier).filter((x) => !x.faite && !faitAujourdhui(x.id) && prevuAujourdhui(x.id, maintenant)).map((x) => x.libelle.toLowerCase());
     if (manques.length) {
       const sujet = manques.length === 1 ? `${manques[0]} est passé` : `${listeFr(manques)} sont passés`;
       return { cle: 'messageDuJour', valeur: date,
@@ -49,7 +57,7 @@ export function messageDuJour(maintenant = new Date()) {
   if (jourHier && jourHier.niveau === 2 && jourHier.pilierLaisse) {
     const p = d.praxisParId(jourHier.pilierLaisse);
     const dejaFait = d.cache.events.some((e) => e.date === date && e.praxisId === jourHier.pilierLaisse && (e.type === 'fait' || e.type === 'minimum'));
-    if (p && !dejaFait) {
+    if (p && !dejaFait && prevuAujourdhui(p.id, maintenant)) {
       return { cle: 'messageDuJour', valeur: date,
         texte: `Hier, « ${p.libelle} » a sauté : c'était ton joker. Pas deux fois de suite : aujourd'hui, il passe en premier.` };
     }
