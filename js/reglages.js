@@ -59,8 +59,8 @@ function sectionMoi() {
       <span class="sem-texte">${echapper(contenu.decrireJour(j))}<span class="sem-heures">${echapper(contenu.heureCourte(j.lever))} → ${echapper(contenu.heureCourte(j.coucher))}${j.depart ? ` · départ ${echapper(contenu.heureCourte(j.departEcole || j.depart))}${j.departEcole ? ' (école)' : ''}` : ''}</span></span>
     </button></li>`).join('');
   const cle = semaineVue === 0 ? cette : prochaine;
-  const fin = donnees.cache.meta.pauseJusquau;
-  const pause = fin && fin >= donnees.aujourdhui()
+  const fin = donnees.pauseDuJour()?.fin;
+  const pause = fin
     ? rang('Pause', `<button type="button" class="reg-bouton" data-action="reprendre">Reprendre</button>`, `en pause jusqu'au ${echapper(dateLisible(fin))}`)
     : rang('Pause', `<button type="button" class="reg-bouton" data-action="pause">Mettre en pause</button>`, 'vacances, maladie : la série est préservée');
   const vac = donnees.vacances().map((v, i) => `
@@ -327,7 +327,8 @@ function demanderPause() {
   ouvrirFeuille(`
     <p class="feuille-question">Mettre Praxeo en pause</p>
     <p class="feuille-sous">Kairos se tait, les routines ne comptent pas, la série est préservée.</p>
-    <label class="reg-date">Jusqu'au <input type="date" id="dateFinPause" value="${donnees.cleDate(dans7)}" min="${donnees.aujourdhui()}"></label>
+    <label class="reg-date">Du <input type="date" id="dateDebutPause" value="${donnees.aujourdhui()}"></label>
+    <label class="reg-date">Jusqu'au <input type="date" id="dateFinPause" value="${donnees.cleDate(dans7)}"></label>
     <div class="feuille-choix">
       <button class="choix" type="button" data-rep="non">Annuler</button>
       <button class="choix choix-oui" type="button" data-rep="oui">Mettre en pause</button>
@@ -336,7 +337,8 @@ function demanderPause() {
     if (!b) return;
     if (b.dataset.rep === 'oui') {
       const v = $('#dateFinPause', r).value;
-      if (v) await donnees.ecrireMeta('pauseJusquau', v);
+      const du = $('#dateDebutPause', r).value || donnees.aujourdhui();
+      if (v && du <= v) await donnees.ajouterPause(du, v);
       rendre();
     }
     fermerFeuille();
@@ -526,7 +528,7 @@ export function initReglages(options = {}) {
       case 'installerMinuteur': guideMinuteur(); break;
       case 'testerMinuteur': lancerMinuteur(1); break;   // dans le geste : exigé par iOS
       case 'pause': demanderPause(); break;
-      case 'reprendre': await donnees.ecrireMeta('pauseJusquau', ''); rendre(); break;
+      case 'reprendre': await donnees.reprendre(); rendre(); break;
       case 'supprimerCle': confirmerSuppressionCle(); break;
       case 'enregistrerCle': {
         const v = $('#saisieCle').value.trim();

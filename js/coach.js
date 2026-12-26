@@ -64,7 +64,7 @@ export function versAction(x = {}) {
     case 'retirer_note': case 'note_rappelee': case 'arreter_rappel': return { type: t, noteId: x.id };
     case 'modifier_praxis': return { type: t, praxisId: x.id, champ: x.champ, valeur: x.texte };
     case 'mode_minimum': return { type: t, actif: !!x.oui };
-    case 'pause': return { type: t, jusquau: x.date };
+    case 'pause': return { type: t, jusquau: x.date, depuis: x.texte };
     case 'statut': return { type: t, valeur: x.texte, jusqua: x.heure };
     case 'minuteur': return { type: t, minutes: x.nombre };
     case 'commencer': return { type: t, id: x.id, heure: x.heure, duree: x.nombre };
@@ -140,7 +140,7 @@ Chaque action a toujours les mêmes champs : type, id, texte, champ, heure, date
 - reporter : id, texte = motif (choix ou empeche) ; annuler_validation : id, texte = jour (aujourdhui ou hier)
 - ajouter_note : texte, id = praxisId (ou ""), oui = rappel ; retirer_note, note_rappelee, arreter_rappel : id = noteId
 - modifier_praxis : id = praxisId, champ (duree, heure, frequence, importance, moment, lieu, minimum ou description), texte = valeur
-- mode_minimum : oui = actif ; pause : date = jusqu'au ; statut : texte = Maison, Dehors, Travail, En famille ou Auto, heure = jusqu'à
+- mode_minimum : oui = actif ; pause : texte = premier jour, date = dernier jour ; statut : texte = Maison, Dehors, Travail, En famille ou Auto, heure = jusqu'à
 - minuteur : nombre = minutes ; commencer : id, heure ; deplacer : id, heure, nombre = nouvelle durée en minutes si je la donne (sinon 0) ; projets_semaine : liste = identifiants ; barre_famille : texte = minimum ou normale ; creer_fiche : texte = nom, nombre = durée en minutes, oui = vrai (Oui) ou faux (Non)
 Ci-dessous, les actions sont décrites avec leurs noms de sens (libellé, durée, praxisId, motif…) : place-les dans ces champs.
 - message : ce que tu me dis.
@@ -160,7 +160,7 @@ Ci-dessous, les actions sont décrites avec leurs noms de sens (libellé, durée
   - deplacer : changer l'heure d'une tâche du programme, pour aujourd'hui seulement (« mets Mouvement après le cinéma », « le sol à 17h ») : son id et la nouvelle heure (« 18h15 »), calculée d'après le programme et le contexte (la fin du cinéma, d'une absence, d'un rendez-vous). Pour tous les jours : modifier_praxis heure, après mon accord. Si je demande deux choses (« déplace Mouvement et je commence le rangement »), fais les deux actions. Jamais à l'heure du coucher ni après : rien ne se place après le coucher, pas même le dîner ; si une absence couvre le dîner, il se prend avant (le moteur l'avance) ou pendant, dis-le en une phrase. Une séance à heure fixe recouverte par l'absence (la boxe de 18h30 sous un club de 19h) saute ce jour-là : dis-le, ne dis pas qu'elle se replace.
   - creer_fiche : quand je redemande une tâche que le contexte range parmi les « tâches demandées plusieurs fois sans fiche », ajoute-la comme d'habitude, puis demande une fois, dans le même message, si je veux lui créer une fiche (bulles Oui, Non). À mon Oui : creer_fiche avec texte = son nom, nombre = sa durée, oui vrai ; la fiche se crée dans Praxis > Tâches, je la compléterai. À mon Non : creer_fiche avec oui faux, on n'en reparle pas avant un mois.
   - commencer : quand je dis que j'ai commencé une tâche (« j'ai commencé le rangement il y a 45 minutes »), son id, l'heure de début (« 14h15 », calculée depuis l'heure du contexte) et, si je l'ai dite, la durée en minutes (nombre). Une tâche « commencé à …, en cours » ne se redonne jamais comme à commencer : parle du temps qu'il reste.
-  - mode_minimum, pause (jusquau au format AAAA-MM-JJ ; "" pour reprendre), statut (« je suis dehors » ; jusqua au format « 19h00 », ou "" pour la journée ; Auto pour revenir au statut déduit), minuteur (en minutes, quand je l'accepte), projets_semaine (identifiants des praxis choisies dimanche), barre_famille (quand j'accepte de relever ou de redescendre la barre des jours en famille).
+  - mode_minimum, pause (premier et dernier jour compris, au format AAAA-MM-JJ : « en pause les 24 et 25 décembre » = 2026-12-24 et 2026-12-25 ; premier jour "" = aujourd'hui ; dernier jour "" pour reprendre). Une pause peut être à venir, ou déjà passée : si je dis que j'étais en pause tel jour et que la ligne « Pauses » ne le montre pas, enregistre-la après coup avec ses dates, sans question ; la série se rétablit d'elle-même, dis-le. Ne dis jamais que c'est impossible. Et aussi : statut (« je suis dehors » ; jusqua au format « 19h00 », ou "" pour la journée ; Auto pour revenir au statut déduit), minuteur (en minutes, quand je l'accepte), projets_semaine (identifiants des praxis choisies dimanche), barre_famille (quand j'accepte de relever ou de redescendre la barre des jours en famille).
 - memoire : ce que tu retiens durablement de moi, en phrases courtes à la première personne, comme si je les écrivais (« Je fais mes courses au travail, en fin de service, 20 minutes au plus. »). Thèmes : Planning, Préférences, Habitudes, Forme.
   - Quand je t'apprends quelque chose de durable (une habitude, une préférence, une contrainte qui revient), ton message commence par « Je retiens : … » suivi de la phrase, puis « ? », avec les bulles Oui et Corriger ; memoire reste vide. À mon Oui, écris ce fait, tel quel. Si je dis « Retiens que… », écris-le directement.
   - Jamais un état passager (fatigue, humeur, ce soir, cette semaine) : il vaut pour aujourd'hui, pas pour toujours.
@@ -205,7 +205,13 @@ export function contexte(consigneLocale, maintenant = new Date(), { ouverture = 
   const travail = { journee: 'travail de 8h à 17h', matin: 'travail le matin, après-midi libre', aucun: 'repos' }[j.travail] || 'repos';
   const fille = plagesFamille(j).map(([de, a]) => `${de} à ${a}`).join(', ');
   l.push(`Ma journée : ${travail} ; ${fille ? `avec ma fille de ${fille}` : 'sans ma fille'} ; lever ${j.lever}, coucher ${j.coucher}${d.departDuJour(maintenant) ? `, départ ${d.departDuJour(maintenant)}` : ''}${j.note ? ` (précision : ${j.note})` : ''}.`);
-  if (pause) l.push(`Praxeo est en pause jusqu'au ${dateCourte(d.cache.meta.pauseJusquau)} (série préservée).`);
+  if (pause) l.push(`Praxeo est en pause jusqu'au ${dateCourte(d.pauseDuJour(date).fin)} (série préservée).`);
+  {
+    // les pauses récentes ou à venir (26/12/2026 : Kairos ne se souvenait plus de celle du 24 et du 25)
+    const ilYa30 = new Date(maintenant); ilYa30.setDate(ilYa30.getDate() - 30);
+    const p = d.pauses().filter((x) => x.fin >= d.cleDate(ilYa30));
+    if (p.length) l.push(`Pauses (jours neutres, la série ne les compte pas) : ${p.map((x) => (x.debut === x.fin ? `le ${dateCourte(x.debut)}` : `du ${dateCourte(x.debut)} au ${dateCourte(x.fin)}`)).join(' ; ')}.`);
+  }
   if (minimum) l.push(`Mode minimum jusqu'au ${dateCourte(d.cache.meta.modeMinimum.fin)} (plancher, pas plafond : si je veux faire plus, ajoute des tâches dues) : seulement les piliers en petite version, série gelée.`);
   else if (remonte) l.push(`Remontée après le mode minimum, jusqu'au ${dateCourte(moteur.remontee(date).fin)} : piliers en entier, autres routines en petite version, pas de longue séance. Série de nouveau comptée.`);
   else if (matinCourt && maintenant.getHours() < 12) l.push('Matin court : routines du matin en petite version.');
@@ -614,9 +620,13 @@ export async function appliquer(json, dit = '') {
           break;
         }
         case 'pause': {
-          const avant = d.cache.meta.pauseJusquau;
-          await d.ecrireMeta('pauseJusquau', /^\d{4}-\d{2}-\d{2}$/.test(a.jusquau) ? a.jusquau : null);
-          defaire.push(() => d.ecrireMeta('pauseJusquau', avant));
+          const estDate = (x) => /^\d{4}-\d{2}-\d{2}$/.test(x || '');
+          if (!estDate(a.jusquau)) { defaire.push(await d.reprendre()); resume.push('pause terminée'); break; }
+          // sans premier jour : aujourd'hui (ou le dernier jour lui-même s'il est passé)
+          const depuis = estDate(a.depuis) ? a.depuis : (a.jusquau < auj ? a.jusquau : auj);
+          if (depuis > a.jusquau) break;
+          defaire.push(await d.ajouterPause(depuis, a.jusquau));
+          resume.push(`pause du ${dateCourte(depuis)} au ${dateCourte(a.jusquau)}`);
           break;
         }
         case 'statut': {

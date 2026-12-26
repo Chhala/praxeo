@@ -858,6 +858,7 @@ async function init() {
     const j = donnees.cache.jours.get(donnees.cleDate(x));
     if (j && j.source === 'v2' && j.minimum && (j.niveau === 1 || j.plus === undefined)) await moteur.majNiveauDuJour(x);
   }
+  await moteur.garderRecord();
   etat.messageDuJour = consignes.messageDuJour();
   { const c = moteur.composer(); etat.journee = c.items; etat.horsPlace = c.horsPlace || []; }
   afficherSerie(moteur.serie());

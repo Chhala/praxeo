@@ -21,6 +21,8 @@ export const REGLES = {
   pauseCourte: 10,         // après 25 à 45 min de tâches enchaînées (§5.9)
   pauseLongue: 15,         // après une pierre
   effortAvantPause: 40,
+  tacheFamilleRepos: 40,   // jour de repos en famille : durée maximale d'une tâche placée d'office
+  totalFamilleRepos: 120,  // … et leur total dans la journée
   dejeuner: 45,            // à la maison quand l'après-midi n'est pas travaillé (§4.1)
   diner: 60,
   dinerFamille: 75,
@@ -57,7 +59,7 @@ export async function arreterModeMinimum() {
   // arrêté le jour même où il a commencé : il n'a jamais eu lieu (sinon il restait actif jusqu'au soir)
   await d.ecrireMeta('modeMinimum', d.cleDate(hier) < mm.debut ? null : { ...mm, fin: d.cleDate(hier) });
 }
-const enPause = (date) => { const f = d.cache.meta.pauseJusquau; return !!(f && f >= date); };
+const enPause = (date) => !!d.pauseDuJour(date);
 
 // ── Durées apprises (§5.9) : médiane des 5 dernières mesures retenues, à partir de 3 ──
 export function dureeApprise(p) {
@@ -350,6 +352,11 @@ export function composer(maintenant = new Date()) {
   const flexibles = [];
   // Projets au long cours : une séance par jour, deux les jours de repos (on avance régulièrement, sans tout envahir)
   let seancesLongCours = j.travail === 'aucun' ? 2 : 1;
+  // Un jour de repos en famille laisse de longues heures : le moteur y place aussi des tâches de maison moyennes, 2 h au plus
+  // en tout (26/12/2026 : un samedi avec ma fille était vide, aucune tâche due ne tenant en 15 minutes)
+  const reposFamille = j.travail === 'aucun' && famille(debut);
+  const maxFamille = reposFamille ? REGLES.tacheFamilleRepos : 15;
+  let resteFamille = REGLES.totalFamilleRepos;
   // une séance au long cours déjà commencée compte dans le quota du jour
   seancesLongCours -= fixes.filter((f) => f.enCours && d.praxisParId(f.id)?.section === 'long').length;
   for (const c of candidats.sort((a, b) => (!!b.force - !!a.force) || ordre[natureDe(a.p)] - ordre[natureDe(b.p)])) {
@@ -359,9 +366,11 @@ export function composer(maintenant = new Date()) {
     }
     const min = c.p.section === 'long' ? REGLES.seanceLongCours : duree(c.p);
     if (!c.force && min > capacite) continue;
-    if (!c.force && famille(debut) && min > 15) continue;
+    if (!c.force && famille(debut) && min > maxFamille) continue;
+    if (!c.force && reposFamille && min > resteFamille) continue;
     if (!c.force && c.p.presence === 'Seul' && famille(debut)) continue;
     capacite -= min;
+    if (!c.force) resteFamille -= min;
     if (c.p.section === 'long' && !c.force) seancesLongCours--;
     flexibles.push({ id: c.p.id, force: !!c.force, libelle: c.p.libelle, couleur: c.p.couleur || '#A66E4E', duree: min,
       seul: c.p.presence === 'Seul', prefere: /soir/i.test(c.p.moment || '') ? 'soir' : /matin/i.test(c.p.moment || '') ? 'matin' : '',
@@ -454,7 +463,7 @@ export function composer(maintenant = new Date()) {
       if (fx && curseur + f.duree > fx.heure) { curseur = cinq(fx.heure + fx.duree); effort = 0; continue; }
       break;
     }
-    if (!f.force && famille(curseur) && f.duree > 15) { passer(); continue; }
+    if (!f.force && famille(curseur) && f.duree > maxFamille) { passer(); continue; }
     if (!f.force && f.seul && famille(curseur)) { passer(); continue; }   // jamais en famille (le sol, la série)
     if (curseur + f.duree > finJournee && !f.force) { passer(); continue; }
     // même ajoutée, une tâche ne déborde pas sur le coucher (6/12/2026 : Rangement placé à 22h05, puis 22h50) : elle reste sans place
@@ -548,6 +557,14 @@ export async function majNiveauDuJour(maintenant = new Date()) {
   const enPlus = evs.filter((e) => (e.type === 'fait' || e.type === 'minimum') && !idsEssentiel.has(e.praxisId))
     .reduce((s, e) => s + (e.dureeReelle || e.duree || d.praxisParId(e.praxisId)?.duree || 0), 0);
   const minimum = modeMinimum(date);
+  // jour de pause : neutre, sauf s'il était déjà réussi (26/12/2026 : le 24 et le 25, en pause, étaient notés ratés)
+  if (enPause(date)) {
+    if (d.cache.jours.get(date)?.niveau === 2) return 2;
+    const enP = { date, niveau: 'pause', source: 'v2' };
+    d.cache.jours.set(date, enP);
+    await (await import('./db.js')).ecrire('jours', enP);
+    return 'pause';
+  }
   const jour = { date, niveau, minimum, ...(pilierLaisse ? { pilierLaisse } : {}), ...(minimum ? { enPlus, plus: niveau === 2 && enPlus >= REGLES.enPlusMinimum } : {}), source: 'v2' };
   d.cache.jours.set(date, jour);
   await (await import('./db.js')).ecrire('jours', jour);
@@ -569,7 +586,7 @@ export function serie() {
     curseur.setDate(curseur.getDate() - 1);
     if (i === 0 && (!jour || jour.niveau !== 2)) continue;   // aujourd'hui ne compte qu'une fois réussi
     if (jour && jour.minimum && jour.plus) { n++; veilleRatee = false; continue; }   // mode minimum, mais nettement plus : la série avance
-    if (jour && (jour.niveau === 'pause' || jour.minimum)) { veilleRatee = false; continue; }
+    if ((jour && (jour.niveau === 'pause' || jour.minimum)) || (jour?.niveau !== 2 && enPause(cle))) { veilleRatee = false; continue; }
     if (jour && jour.niveau === 2) { n++; veilleRatee = false; continue; }
     if (!jour && n === 0 && i < 2) continue;                  // hier pas encore enregistré
     // Jour raté ou en version minimum
@@ -581,6 +598,8 @@ export function serie() {
   return n;
 }
 export const record = () => Math.max(d.cache.meta.record || 0, serie());
+// Le record s'enregistre (26/12/2026 : il n'était que calculé, et retombait à l'ancien dès que la série s'arrêtait)
+export async function garderRecord() { const r = record(); if (r > (d.cache.meta.record || 0)) await d.ecrireMeta('record', r); }
 
 export function jokerDeLaSemaine(maintenant = new Date()) {
   const lundi = new Date(maintenant); lundi.setDate(lundi.getDate() - ((lundi.getDay() + 6) % 7));

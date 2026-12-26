@@ -82,8 +82,8 @@ export function messageDuJour(maintenant = new Date()) {
 // ── Consigne du moment : la première chose du programme ──
 export function consigne(item, maintenant = new Date()) {
   if (!d.cache.praxis.length) return 'Bienvenue. Pour commencer, importe ta sauvegarde : Réglages, Données, Importer.';
-  const f = d.cache.meta.pauseJusquau;
-  if (f && f >= d.cleDate(maintenant)) return `Praxeo est en pause jusqu'au ${dateLisible(f)}. Repose-toi, la série t'attend.`;
+  const enPause = d.pauseDuJour(d.cleDate(maintenant));
+  if (enPause) return `Praxeo est en pause jusqu'au ${dateLisible(enPause.fin)}. Repose-toi, la série t'attend.`;
   if (!item) {
     // le coucher validé : la journée est finie, c'est bonne nuit, pas « profite de ta soirée » (17/12/2026)
     const date = d.cleDate(maintenant);

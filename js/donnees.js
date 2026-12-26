@@ -84,6 +84,7 @@ export async function charger() {
     }
   }
   await recharger();
+  await reglerPauses();
 }
 
 async function recharger() {
@@ -301,6 +302,74 @@ export async function repondreDerniereFois(praxisId, reponse) {
   cache.events.push(ev);
 }
 
+// ── Pauses (26/12/2026) ────────────────────────
+// Une pause a un début et une fin, et reste en mémoire une fois passée. Avant, seule la fin était notée : le lendemain,
+// la pause du 24 et du 25 était oubliée, les deux jours comptés ratés et la série de 21 jours perdue.
+export const pauses = () => cache.meta.pauses || [];
+export const pauseDuJour = (date = aujourdhui()) => pauses().find((p) => p.debut <= date && date <= p.fin) || null;
+const jourApres = (cle, n = 1) => { const x = dateDe(cle); x.setDate(x.getDate() + n); return cleDate(x); };
+
+// Inscrit « pause » dans l'historique pour les jours de pause arrivés ; une journée réussie malgré tout reste réussie
+async function inscrirePauses() {
+  const auj = aujourdhui();
+  for (const p of pauses()) {
+    for (let cle = p.debut; cle <= p.fin && cle <= auj; cle = jourApres(cle)) {
+      const j = cache.jours.get(cle);
+      if (j && (j.niveau === 2 || j.niveau === 'pause')) continue;
+      const jour = { date: cle, niveau: 'pause', source: 'v2' };
+      cache.jours.set(cle, jour);
+      await db.ecrire('jours', jour);
+    }
+  }
+}
+
+// À chaque chargement : reprend l'ancienne pause (une date de fin seule), puis inscrit les jours passés.
+// Son début n'était pas noté : on remonte depuis la fin tant que les journées ne sont pas réussies (14 jours au plus).
+export async function reglerPauses() {
+  const fin = cache.meta.pauseJusquau;
+  if (fin) {
+    const auj = aujourdhui();
+    let debut = fin < auj ? fin : auj;
+    for (let i = 0; i < 14; i++) {
+      const avant = jourApres(debut, -1);
+      const j = cache.jours.get(avant);
+      if (!j || j.niveau === 2 || j.niveau === 'pause') break;
+      debut = avant;
+    }
+    await ecrireMeta('pauses', [...pauses(), { debut, fin }]);
+    await ecrireMeta('pauseJusquau', null);
+  }
+  await inscrirePauses();
+}
+
+// Renvoie de quoi annuler : les pauses et les journées telles qu'elles étaient
+async function changerPauses(nouvelles, du, au) {
+  const avant = pauses();
+  const jours = [];
+  for (let cle = du; cle <= au && cle <= aujourdhui(); cle = jourApres(cle)) jours.push([cle, cache.jours.get(cle)]);
+  await ecrireMeta('pauses', nouvelles);
+  return { jours, annuler: async () => {
+    await ecrireMeta('pauses', avant);
+    for (const [cle, j] of jours) {
+      if (j) { cache.jours.set(cle, j); await db.ecrire('jours', j); } else { cache.jours.delete(cle); await db.supprimer('jours', cle); }
+    }
+  } };
+}
+// debut peut être passé : une pause oubliée s'enregistre après coup, et la série se rétablit
+export async function ajouterPause(debut, fin) {
+  const { annuler } = await changerPauses([...pauses(), { debut, fin }], debut, fin);
+  await inscrirePauses();
+  return annuler;
+}
+// Reprendre : la pause en cours s'arrête hier ; aujourd'hui compte de nouveau
+export async function reprendre() {
+  const auj = aujourdhui(), hier = jourApres(auj, -1);
+  const restantes = pauses().map((p) => (p.debut <= auj && auj <= p.fin ? { ...p, fin: hier } : p)).filter((p) => p.debut <= p.fin);
+  const { annuler } = await changerPauses(restantes, auj, auj);
+  if (cache.jours.get(auj)?.niveau === 'pause') { cache.jours.delete(auj); await db.supprimer('jours', auj); }
+  return annuler;
+}
+
 // ── Planning et statut (§4.1, §4.3) ────────────
 export const planning = () => cache.meta.planning || PLANNING_DEFAUT;
 export const vacances = () => cache.meta.vacances || VACANCES_DEFAUT;
@@ -322,8 +391,7 @@ const TRAJET = 30;   // minutes, avant et après le travail (≈ 1 h au retour a
 // Statut déduit du planning et de l'heure (§4.3). Je peux le changer en le disant au coach (« je suis dehors ») :
 // le choix manuel vaut jusqu'à l'heure dite, puis le statut déduit reprend (lot 4).
 export function statut(d = new Date()) {
-  const fin = cache.meta.pauseJusquau;
-  if (fin && fin >= cleDate(d)) return 'Pause';
+  if (pauseDuJour(cleDate(d))) return 'Pause';
   const man = cache.meta.statutManuel;
   if (man && man.date === cleDate(d) && d.getHours() * 60 + d.getMinutes() < enMinutes(man.jusqua || '23h59')) return man.valeur;
   const j = jourDuPlanning(d);
