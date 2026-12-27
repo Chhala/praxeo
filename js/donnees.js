@@ -85,6 +85,8 @@ export async function charger() {
   }
   await recharger();
   await reglerPauses();
+  // notes ajoutées toutes du même brun-gris (27/12/2026) : une couleur de la palette, comme les autres
+  for (const n of cache.notes.filter((x) => x.couleur === '#4a453e')) { n.couleur = couleurLibre(cache.notes); await db.ecrire('notes', n); }
 }
 
 async function recharger() {
@@ -186,9 +188,9 @@ export function derniereFois(praxisId) {
 // Palette des praxis (la même que la fiche) : une tâche ajoutée sans couleur prend la moins portée du moment
 // (22/11/2026 : toutes les tâches ajoutées par Kairos étaient brunes)
 export const PALETTE = ['#005A92', '#5D1935', '#D4AF37', '#E2953B', '#6E7A68', '#A66E4E', '#3B596A', '#1A1A18'];
-export function couleurLibre() {
+export function couleurLibre(parmi = cache.ponctuelles) {
   const n = new Map(PALETTE.map((c) => [c, 0]));
-  for (const q of cache.ponctuelles) if (n.has(q.couleur)) n.set(q.couleur, n.get(q.couleur) + 1);
+  for (const q of parmi) if (n.has(q.couleur)) n.set(q.couleur, n.get(q.couleur) + 1);
   const moins = Math.min(...n.values());
   const libres = PALETTE.filter((c) => n.get(c) === moins);
   return libres[Math.floor(Math.random() * libres.length)];
@@ -260,7 +262,7 @@ export async function supprimerPonctuelle(id) {
 export async function ajouterNote(libelle, praxisId = null, extra = {}) {
   let k = Date.now();
   while (cache.notes.some((x) => x.id === `n_${k}`)) k++;   // deux notes de la même réponse : deux identifiants
-  const n = { id: `n_${k}`, libelle, couleur: '#4a453e', ...(praxisId ? { praxisId } : {}), date: aujourdhui(), ...extra };
+  const n = { id: `n_${k}`, libelle, couleur: couleurLibre(cache.notes), ...(praxisId ? { praxisId } : {}), date: aujourdhui(), ...extra };
   cache.notes.push(n);
   await db.ecrire('notes', n);
   return n;

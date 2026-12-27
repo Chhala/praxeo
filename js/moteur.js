@@ -13,6 +13,7 @@ const versHeure = (min) => `${Math.floor(min / 60)}h${String(Math.round(min) % 6
 
 // ── Réglages du moteur (points de départ, ajustables par la mémoire du coach) ──
 export const REGLES = {
+  relanceMensuelle: 10,    // jours pendant lesquels une tâche « le 15 du mois » reste due après sa date
   marge: 0.25,             // 25 % du temps libre jamais planifié (§5.9)
   retourAuCalme: '21h30',  // plus rien de nouveau après (§4.1)
   pierre: 30,              // au-delà : une pierre ; 6 à 30 : gravier ; ≤ 5 : sable (§1, règle interne)
@@ -88,6 +89,8 @@ export function urgenceTache(p, maintenant = new Date()) {
     const repere = new Date(jour.getFullYear(), jour.getMonth(), p.jourDuMois);
     if (repere > jour) repere.setMonth(repere.getMonth() - 1);
     const depuis = Math.round((jour - repere) / 864e5);
+    // relancée 10 jours après sa date, puis elle attend le mois suivant (27/12/2026 : la finance du 15 revenait encore le 27)
+    if (depuis > REGLES.relanceMensuelle) return 0;
     return der === undefined || der > depuis ? 1 + depuis / 7 : 0;
   }
   if (!p.frequence) return 0;
@@ -331,7 +334,9 @@ export function composer(maintenant = new Date()) {
     const dues = d.cache.praxis
       .filter((p) => (p.section === 'taches' || p.section === 'long') && !vus.has(p.id) && !retires.has(p.id))
       .map((p) => ({ p, s: score(p) }))
-      .filter(({ p, s }) => (p.section === 'long' ? s >= 1 : s >= 0.9))
+      // due seulement quand son délai est écoulé ; l'importance ne fait que classer (27/12/2026 : multipliée par l'importance,
+      // l'urgence ramenait l'aquarium après 10 jours sur 21, et le recyclage après 10 sur 17)
+      .filter(({ p, s }) => (p.section === 'long' ? s >= 1 : urgenceTache(p, maintenant) >= 1 || (d.derniereFois(p.id) === undefined && s >= 0.9)))
       .filter(({ p }) => (p.lieu || '').toLowerCase() !== 'travail')   // ce qui se fait au travail (les courses) n'occupe pas le temps libre
       .filter(({ p }) => !remonte || (p.section !== 'long' && natureDe(p) !== 'pierre'))   // remontée : pas de longue séance
       .sort((a, b) => b.s - a.s);

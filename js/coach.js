@@ -369,7 +369,9 @@ export function contexte(consigneLocale, maintenant = new Date(), { ouverture = 
     // ce qui se fait au travail (les courses) ne se propose pas pour le temps libre à la maison
     if ((p.lieu || '').toLowerCase() === 'travail') bits.push('se fait au travail, jamais à proposer à la maison');
     else if (p.section === 'taches' && moteur.urgenceTache(p, maintenant) >= 1) bits.push('due');
-    if (p.jourDuMois) bits.push(`le ${p.jourDuMois} du mois, séances en plus possibles`);
+    // (27/12/2026 : la finance du 15 suggérée le 27)
+    else if (p.section === 'taches' && (p.frequence || p.jourDuMois) && der !== undefined) bits.push('pas encore due, à ne pas proposer sauf si je la demande');
+    if (p.jourDuMois) bits.push(`le ${p.jourDuMois} du mois, séances en plus possibles si je les demande`);
     if (p.apres) bits.push(`à faire après : ${p.apres.toLowerCase()}`);
     if (p.mois) bits.push(`seulement en ${p.mois.map((x) => MOIS[x - 1]).join(', ')}`);
     if (p.horsMois) bits.push(`pause en ${p.horsMois.map((x) => MOIS[x - 1]).join(', ')}`);
